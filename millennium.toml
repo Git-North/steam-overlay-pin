@@ -1,0 +1,19 @@
+[plugin]
+id = "dev.local.overlay-probe"
+name = "Overlay Probe"
+version = "0.1.0"
+author = "overlay-probe"
+description = "Read-only probe: records what Steam's in-game overlay exposes to a plugin (pin controls, windows, events)."
+
+[backend]
+entry = "backend/main.lua"
+sources = ["backend/**/*.lua"]
+
+[frontend]
+entry = "frontend/index.tsx"
+
+[compiler]
+# "auto" writes the .star straight into Millennium's plugins folder. starlight supports that on
+# Linux and Windows only. On macOS (and any time you want the file elsewhere) pass a folder instead:
+#   starlight pack -o dist
+output_path = "auto"
