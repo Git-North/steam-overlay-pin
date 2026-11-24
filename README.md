@@ -6,6 +6,9 @@ whether pinning an overlay window can be automated and which hook to use.
 
 It never clicks, pins, moves or changes anything. It only looks and writes files.
 
+A second plugin built on its findings, **[Overlay Auto-Pin](autopin/README.md)** (`autopin/`), pins the
+overlay's Notes and web browser windows automatically. It is separate; the probe is unchanged.
+
 ## What it finds out
 
 - Does any `SteamClient.*` function have to do with pinning? (Typings list none, so it lists what exists at runtime.)

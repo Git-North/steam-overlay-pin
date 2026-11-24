@@ -1,0 +1,19 @@
+[plugin]
+id = "dev.local.overlay-autopin"
+name = "Overlay Auto-Pin"
+version = "0.1.0"
+author = "overlay-autopin"
+description = "Pins the in-game overlay's Notes and web browser windows to the game when they appear, once per window. Respects an unpin."
+
+[backend]
+entry = "backend/main.lua"
+sources = ["backend/**/*.lua"]
+
+[frontend]
+entry = "frontend/index.tsx"
+
+[compiler]
+# "auto" writes the .star straight into Millennium's plugins folder. starlight supports that on
+# Linux and Windows only. On macOS (and any time you want the file elsewhere) pass a folder instead:
+#   starlight pack -o dist
+output_path = "auto"
