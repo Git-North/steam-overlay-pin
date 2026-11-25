@@ -36,7 +36,8 @@ It can run next to Overlay Probe; the probe only watches.
 - **Each window is handled at most once.** If a window is already pinned, it is left alone. If you unpin a
   window, it stays unpinned. A window is only pinned again after the game restarts, or after you close it and
   open it again (Steam then makes a new window).
-- It never clicks while the overlay is closed: the button is hidden then and Steam ignores clicks anyway.
+- It never clicks while the overlay is closed. The button is hidden then, and although a click would still change
+  the pin state, Steam would not show the window until the overlay is next opened and closed.
 - Everything is wrapped: an error is logged, never thrown into Steam.
 
 Log lines start with `[overlay-autopin]` in the SharedJSContext console, for example:
@@ -71,9 +72,10 @@ the backend cannot be reached, both windows are auto-pinned.
 
 ## Limits
 
-- **Only works while the overlay is open.** Steam hides the pin button while the overlay is closed and ignores
-  clicks on it, so a window opened by something else while the overlay is closed is pinned the next time you
-  open the overlay.
+- **Only works while the overlay is open.** While the overlay is closed, Steam hides the pin button. Clicking it
+  still pins the window, but Steam only decides which windows to show over the game when the overlay closes, so the
+  window would stay hidden until the next Shift+Tab. A window opened by something else while the overlay is closed
+  is therefore pinned the next time you open the overlay.
 - **Class names may change with Steam updates.** The window markers `GameNotes` and `OverlayBrowser_Browser` are
   plain class names today. The CSS-module names (`PinWindowButton`, `Pinned`,
   `PinnedViewURLBar`, `OverlayBrowserContainer`) are looked up through Millennium's class map; only the two

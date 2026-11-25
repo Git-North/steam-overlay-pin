@@ -10,8 +10,9 @@
  *   PinnedViewURLBar / OverlayBrowserContainer are also accepted, but PinnedViewURLBar only exists in the pinned
  *   view (overlay closed), so an unpinned browser with the overlay open is found by OverlayBrowser_Browser alone.
  * - Pin button: div.title-area-icon in div.TitleBar > div.title-bar-actions with the CSS-module class
- *   PinWindowButton. When pinned it also has the CSS-module class Pinned. The button is hidden (and clicks do
- *   nothing) while the overlay is closed.
+ *   PinWindowButton. When pinned it also has the CSS-module class Pinned. While the overlay is closed the button
+ *   is hidden (visibility:hidden). A click still changes the pin state then, but Steam only shows a newly pinned
+ *   window the next time the overlay closes, so this plugin clicks only while the overlay is open.
  * - CSS-module class names are hashed per Steam build. They are resolved through Millennium's class map;
  *   the hashes seen on one build are only a fallback.
  *
