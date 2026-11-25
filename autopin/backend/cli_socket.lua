@@ -214,6 +214,10 @@ local function serve_client(s, millennium, logger)
             millennium.yield_readable(as_fd(s))
         end
     end
+    if size == 0 then
+        close_socket(s) -- connected and left without a request: nothing to ask the frontend
+        return
+    end
     local line = table.concat(chunks):match("^[^\n]*") or ""
     line = line:gsub("\r$", "")
     local answer = M.answer(line, millennium.call_frontend_method)
@@ -275,7 +279,15 @@ function M.start(millennium, logger)
             return false, "socket path is too long (" .. #path .. " bytes): " .. path
         end
         ensure_dir(parent_dir(path))
-        os.remove(path) -- a socket file left by a previous Steam run
+        -- Remove a socket file left by a previous Steam run, but never a regular file or folder that happens to be
+        -- at that path (OVERLAY_AUTOPIN_SOCKET can point anywhere). A socket can't be opened like a file (ENXIO on
+        -- Linux, EOPNOTSUPP on macOS), so anything io.open can open is left alone.
+        local existing = io.open(path, "rb")
+        if existing then
+            existing:close()
+            return false, path .. " exists and is not a socket; not removing it"
+        end
+        os.remove(path)
 
         local s = C.socket(consts.AF_UNIX, consts.SOCK_STREAM, 0)
         if invalid(s) then return false, "socket() failed: " .. error_text(last_error()) end

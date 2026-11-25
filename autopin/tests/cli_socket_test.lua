@@ -118,11 +118,17 @@ local function tick(ms)
     end
 end
 
+---Run a shell command; true if it exited 0 (os.execute returns 0 or true depending on LuaJIT's 5.2 compat).
+local function sh_ok(cmd)
+    local r = os.execute(cmd)
+    return r == 0 or r == true
+end
+
 local function exists(p)
     local f = io.open(p, "r")
     if f then f:close() return true end
     -- a socket can't be opened with io.open on every OS; ask the shell
-    return os.execute("test -e '" .. p .. "'") == 0 or os.execute("test -e '" .. p .. "'") == true
+    return sh_ok("test -e '" .. p .. "'")
 end
 
 local function read_file(p)
@@ -222,10 +228,21 @@ test("a Millennium without yield_readable is refused without throwing", function
     has(why, "yield_readable")
 end)
 
-test("start replaces a stale file and listens, readable by this user only", function()
+test("start never removes a regular file at the socket path", function()
     local f = assert(io.open(SOCK, "w"))
-    f:write("stale")
+    f:write("precious")
     f:close()
+    local ok, why = cli_socket.start(millennium, require("logger"))
+    eq(ok, false)
+    has(why, "exists and is not a socket")
+    eq(read_file(SOCK), "precious", "the file was changed")
+    os.remove(SOCK)
+end)
+
+test("start replaces a stale socket and listens, readable by this user only", function()
+    -- a socket file left behind by a process that exited without removing it
+    sh_ok("python3 -I -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' '" .. SOCK .. "'")
+    eq(sh_ok("test -S '" .. SOCK .. "'"), true, "stale socket made")
     eq(cli_socket.start(millennium, require("logger")), true)
     eq(cli_socket.path(), SOCK)
     has(logs[#logs], "listening on " .. SOCK)
@@ -348,12 +365,16 @@ end)
 test("a client that disconnects early does not break the server", function()
     local code = raw_client("s.close()\n")()
     eq(code, 0)
+    tick(100)
+    eq(#frontend_calls, 0, "a connection without a request must not reach the frontend")
     local code2 = raw_client([[
 s.sendall(b'{"cmd":"list"}\n')
 s.close()
 ]])()
     eq(code2, 0)
     tick(100)
+    -- a client that closes right after sending may be gone before accept (then it is dropped), so 0 or 1
+    assert(#frontend_calls <= 1, "frontend calls: " .. #frontend_calls)
     eq(cli("status")(), 0)
 end)
 
