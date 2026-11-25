@@ -156,11 +156,20 @@ test('identifies Notes vs browser by DOM, whatever the window is called', () => 
 	const t = resolveTokens(CLASS_MAP);
 	assert.equal(identifyWindow(makePopupWindow({ kind: 'notes' }).window.document, t), 'notes');
 	assert.equal(identifyWindow(makePopupWindow({ kind: 'browser' }).window.document, t), 'browser');
-	assert.equal(identifyWindow(makePopupWindow({ kind: 'browser', browserClass: 'unrelated' }).window.document, t), 'browser', 'OverlayBrowserContainer alone is enough');
+	assert.equal(identifyWindow(makePopupWindow({ kind: 'browser', legacyBrowserMarkup: true }).window.document, t), 'browser', 'CSS-module URL bar');
+	assert.equal(
+		identifyWindow(makePopupWindow({ kind: 'browser', legacyBrowserMarkup: true, browserClass: 'unrelated' }).window.document, t),
+		'browser',
+		'OverlayBrowserContainer alone is enough',
+	);
 	assert.equal(identifyWindow(makePopupWindow({ kind: 'other' }).window.document, t), undefined);
 	// readable names rendered unhashed also count
 	const plain = new JSDOM('<div class="PinnedViewURLBar"></div>').window.document;
 	assert.equal(identifyWindow(plain, resolveTokens(undefined)), 'browser');
+	// real Steam, overlay open, browser not pinned: only the plain class on PopupFullWindow (no URL bar, no container)
+	const real = new JSDOM('<div class="PopupFullWindow C9tvuqqEXGcrkcAtHrQ_R OverlayBrowser_Browser"></div>').window.document;
+	assert.equal(identifyWindow(real, t), 'browser', 'OverlayBrowser_Browser alone is enough');
+	assert.equal(identifyWindow(real, resolveTokens(undefined)), 'browser', 'even without a class map');
 });
 
 test('the click reaches a React-style delegated onClick (and nothing else is clicked)', async () => {

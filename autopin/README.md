@@ -29,8 +29,8 @@ It can run next to Overlay Probe; the probe only watches.
 - When the overlay opens (Shift+Tab), it looks at Steam's popup windows 0.5 s later and once more 1.5 s after
   that. When a window is created while the overlay is open (you open Notes or the browser), it looks again
   0.6 s and 2.1 s later.
-- It finds the Notes window (class `GameNotes`) and the overlay browser (CSS-module class `PinnedViewURLBar` or
-  `OverlayBrowserContainer`) by their page content, not by window name.
+- It finds the Notes window (class `GameNotes`) and the overlay browser (class `OverlayBrowser_Browser`, or the
+  CSS-module classes `PinnedViewURLBar` / `OverlayBrowserContainer`) by their page content, not by window name.
 - In each, it finds the title bar's pin button (CSS-module class `PinWindowButton`). If the button is visible
   and not already pinned (no `Pinned` class), it clicks it once.
 - **Each window is handled at most once.** If a window is already pinned, it is left alone. If you unpin a
@@ -74,7 +74,8 @@ the backend cannot be reached, both windows are auto-pinned.
 - **Only works while the overlay is open.** Steam hides the pin button while the overlay is closed and ignores
   clicks on it, so a window opened by something else while the overlay is closed is pinned the next time you
   open the overlay.
-- **Class names may change with Steam updates.** The CSS-module names (`PinWindowButton`, `Pinned`,
+- **Class names may change with Steam updates.** The window markers `GameNotes` and `OverlayBrowser_Browser` are
+  plain class names today. The CSS-module names (`PinWindowButton`, `Pinned`,
   `PinnedViewURLBar`, `OverlayBrowserContainer`) are looked up through Millennium's class map; only the two
   pin-button hashes have a fallback (`_3EcEdRFCaMHk3xQ16qirtm`, `_1dJ6yrpvLYTTBOt2IhFPua`, from one publicbeta
   build). If Valve renames the classes or changes the title bar, it silently finds nothing; the log and

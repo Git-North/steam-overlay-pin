@@ -6,7 +6,9 @@
  * - Notes and the overlay browser are popups owned by SharedJSContext. g_PopupManager.GetPopups() returns an
  *   ITERATOR of them; each popup's .window is same-origin, so its document can be read and clicked from here.
  * - Notes: the popup's div.PopupFullWindow carries the plain class "GameNotes".
- *   Browser: an element with the CSS-module class PinnedViewURLBar or OverlayBrowserContainer.
+ *   Browser: the same div.PopupFullWindow carries the plain class "OverlayBrowser_Browser". The CSS-module classes
+ *   PinnedViewURLBar / OverlayBrowserContainer are also accepted, but PinnedViewURLBar only exists in the pinned
+ *   view (overlay closed), so an unpinned browser with the overlay open is found by OverlayBrowser_Browser alone.
  * - Pin button: div.title-area-icon in div.TitleBar > div.title-bar-actions with the CSS-module class
  *   PinWindowButton. When pinned it also has the CSS-module class Pinned. The button is hidden (and clicks do
  *   nothing) while the overlay is closed.
@@ -125,13 +127,13 @@ function addToken(list: string[], token: unknown): void {
 /**
  * Resolve the readable class names through Millennium's class map. "Pinned" is a common name, so it is taken
  * from the same module that defines PinWindowButton. The plain names are always included for the window
- * markers, in case Steam renders them unhashed (GameNotes is unhashed today).
+ * markers, in case Steam renders them unhashed (GameNotes and OverlayBrowser_Browser are unhashed today).
  */
 export function resolveTokens(rawModules: unknown): ClassTokens {
 	const pinButton: string[] = [];
 	const pinned: string[] = [];
 	const notes: string[] = ['GameNotes'];
-	const browser: string[] = ['PinnedViewURLBar', 'OverlayBrowserContainer'];
+	const browser: string[] = ['OverlayBrowser_Browser', 'PinnedViewURLBar', 'OverlayBrowserContainer'];
 	for (const mod of moduleList(rawModules)) {
 		try {
 			if (!mod || typeof mod !== 'object') continue;

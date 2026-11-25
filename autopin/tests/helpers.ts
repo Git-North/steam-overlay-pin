@@ -68,6 +68,8 @@ export interface PopupOptions {
 	browserClass?: string;
 	/** what the React handler does when clicked (default: toggles the pinned class, like Steam) */
 	onClick?: (button: HTMLElement) => void;
+	/** Browser only: render the CSS-module container/URL bar instead of the plain OverlayBrowser_Browser class. */
+	legacyBrowserMarkup?: boolean;
 }
 
 /**
@@ -79,7 +81,13 @@ export function makePopupWindow(o: PopupOptions) {
 	const pinBtn = o.pinButtonClass ?? TOKENS.PinWindowButton;
 	const pinned = o.pinnedClass ?? TOKENS.Pinned;
 	const browser = o.browserClass ?? TOKENS.PinnedViewURLBar;
-	const fullClass = o.kind === 'notes' ? 'PopupFullWindow GameNotes' : 'PopupFullWindow';
+	// what real Steam renders while the overlay is open: the marker class sits on div.PopupFullWindow
+	const fullClass =
+		o.kind === 'notes'
+			? 'PopupFullWindow GameNotes'
+			: o.kind === 'browser' && !o.legacyBrowserMarkup
+				? 'PopupFullWindow OverlayBrowser_Browser'
+				: 'PopupFullWindow';
 	const dom = new JSDOM(
 		`<!doctype html><html><head><title>popup</title></head><body>
 		<div id="root"><div class="${fullClass}">
@@ -87,7 +95,7 @@ export function makePopupWindow(o: PopupOptions) {
 		    <div class="title-area-icon ${pinBtn}${o.pinned ? ' ' + pinned : ''}" title="Pin window to game"></div>
 		    <div class="title-area-icon closeH4sh" title="Close"></div>
 		  </div></div>
-		  ${o.kind === 'browser' ? `<div class="${TOKENS.OverlayBrowserContainer}"><div class="${browser}"></div></div>` : ''}
+		  ${o.kind === 'browser' && o.legacyBrowserMarkup ? `<div class="${TOKENS.OverlayBrowserContainer}"><div class="${browser}"></div></div>` : ''}
 		  <section class="content">user content</section>
 		</div></div></body></html>`,
 		{ url: 'https://steamloopback.host/index.html', pretendToBeVisual: true },
