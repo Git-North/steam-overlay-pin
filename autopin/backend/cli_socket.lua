@@ -317,7 +317,7 @@ function M.start(millennium, logger)
             return false, "bind(" .. path .. ") failed: " .. err
         end
         if not IS_WIN then C.chmod(path, tonumber("600", 8)) end -- only this user may connect
-        if C.listen(s, 8) ~= 0 then
+        if C.listen(s, 128) ~= 0 then -- room for bursts: macOS refuses Unix-socket connects once the backlog is full
             local err = error_text(last_error())
             close_socket(s)
             os.remove(path)

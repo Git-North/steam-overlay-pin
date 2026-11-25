@@ -49,9 +49,11 @@ export interface RemoteOptions {
 	refreshTimeoutMs: number;
 	/** a late "overlay open" after a timed-out refresh is still closed within this window */
 	lateCloseMs: number;
+	/** after this plugin closes the overlay, treat it as closed for this long or until Steam reports it closed */
+	closingMs: number;
 }
 
-export const DEFAULT_REMOTE_OPTIONS: RemoteOptions = { verifyDelayMs: 400, refreshTimeoutMs: 2000, lateCloseMs: 4000 };
+export const DEFAULT_REMOTE_OPTIONS: RemoteOptions = { verifyDelayMs: 400, refreshTimeoutMs: 2000, lateCloseMs: 4000, closingMs: 2000 };
 
 interface Found {
 	window: PinnableWindow;
@@ -78,17 +80,36 @@ export function createRemote(env: RemoteEnv, overrides: Partial<RemoteOptions> =
 	/** set while a refresh flash is waiting for Steam to report the overlay open */
 	let closeArmedUntil = 0;
 	let onOpened: (() => void) | undefined;
+	/**
+	 * Set when this plugin closes the overlay (the end of a refresh flash), until Steam reports it closed. In between,
+	 * Steam still reports the overlay open, but a change made then is not shown when it closes. Found in real Steam:
+	 * a second pin sent right after a first one skipped its flash and never appeared.
+	 */
+	let closingUntil = 0;
 
 	const removeListener = env.autopin.onOverlay((active, appId) => {
-		if (!active) return;
+		if (!active) {
+			closingUntil = 0;
+			return;
+		}
 		// 0 = no refresh pending: an overlay the user opens is never touched
-		if (closeArmedUntil === 0 || now() > closeArmedUntil) return;
+		if (closeArmedUntil === 0 || now() > closeArmedUntil) {
+			closingUntil = 0;
+			return;
+		}
 		closeArmedUntil = 0;
+		closingUntil = now() + opts.closingMs;
 		setOverlay(appId, OVERLAY_HIDDEN);
 		const cb = onOpened;
 		onOpened = undefined;
 		cb?.();
 	});
+
+	/** Open as far as a pin change is concerned: Steam says open, and this plugin is not in the middle of closing it. */
+	function overlayOpenNow(): boolean {
+		const closing = closingUntil !== 0 && now() <= closingUntil;
+		return env.autopin.status().overlayOpen && !closing;
+	}
 
 	function setOverlay(appId: unknown, state: number): void {
 		env.steamClient.Overlay.SetOverlayState(String(appId), state);
@@ -181,6 +202,7 @@ export function createRemote(env: RemoteEnv, overrides: Partial<RemoteOptions> =
 	async function change(req: any): Promise<object> {
 		const cmd: string = req.cmd;
 		const status = env.autopin.status();
+		const openAtStart = overlayOpenNow();
 		const found = scan();
 		const targets = pickTargets(found, req.window, cmd);
 		const t = tokens();
@@ -200,7 +222,7 @@ export function createRemote(env: RemoteEnv, overrides: Partial<RemoteOptions> =
 			env.autopin.markManual(f.w, f.window);
 			f.button.click();
 			clicked.push({ f, r });
-			log(`${cmd} ${f.window}: clicked the pin button (overlay ${status.overlayOpen ? 'open' : 'closed'})`);
+			log(`${cmd} ${f.window}: clicked the pin button (overlay ${openAtStart ? 'open' : 'closed'})`);
 		}
 
 		if (clicked.length > 0) await sleep(opts.verifyDelayMs);
@@ -210,9 +232,9 @@ export function createRemote(env: RemoteEnv, overrides: Partial<RemoteOptions> =
 			if (!r.changed) r.error = 'clicked the pin button but the pin state did not change';
 		}
 
-		const out: any = { ok: results.every((r) => !r.error), cmd, overlayOpen: status.overlayOpen, results };
+		const out: any = { ok: results.every((r) => !r.error), cmd, overlayOpen: openAtStart, results };
 		const changed = results.some((r) => r.changed);
-		if (changed && !env.autopin.status().overlayOpen) {
+		if (changed && !overlayOpenNow()) {
 			if (req.refresh === false) out.refreshed = false;
 			else if (status.appId === undefined || status.appId === null) {
 				out.refreshed = false;
@@ -279,6 +301,7 @@ export function createRemote(env: RemoteEnv, overrides: Partial<RemoteOptions> =
 			removeListener();
 			onOpened = undefined;
 			closeArmedUntil = 0;
+			closingUntil = 0;
 		},
 	};
 }

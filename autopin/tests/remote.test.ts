@@ -11,7 +11,7 @@ function makeKindPopup(cls: string, pinned = false) {
 	return p;
 }
 
-async function setup(o: { steamOpensOverlay?: boolean; clickWorks?: boolean } = {}) {
+async function setup(o: { steamOpensOverlay?: boolean; clickWorks?: boolean; closeReportMs?: number } = {}) {
 	const notes = makePopupWindow({ kind: 'notes', ...(o.clickWorks === false ? { onClick: () => undefined } : {}) });
 	const browser = makePopupWindow({ kind: 'browser', pinned: true });
 	const achievements = makeKindPopup('Achievements');
@@ -31,8 +31,9 @@ async function setup(o: { steamOpensOverlay?: boolean; clickWorks?: boolean } = 
 	const overlayCalls: Array<[string, number]> = [];
 	(sc.steamClient.Overlay as any).SetOverlayState = (gameId: string, state: number) => {
 		overlayCalls.push([gameId, state]);
-		// Steam reports the change ~6-18 ms later
-		if (o.steamOpensOverlay !== false) timers.setTimeout(() => sc.overlay(state !== 0, Number(gameId)), 10);
+		// Steam reports the change ~6-18 ms later; closeReportMs makes the "closed" report arrive later still
+		const delay = state === 0 ? (o.closeReportMs ?? 10) : 10;
+		if (o.steamOpensOverlay !== false) timers.setTimeout(() => sc.overlay(state !== 0, Number(gameId)), delay);
 	};
 	const autopin = createAutoPin({ steamClient: sc.steamClient, win, getClassModules: () => CLASS_MAP, timers, console: out.console });
 	await autopin.start();
@@ -124,6 +125,40 @@ test('with the overlay closed: clicks the hidden button, then opens and closes t
 	await t.timers.advance(5000);
 	assert.equal(t.autopin.status().overlayOpen, false);
 	assert.equal(t.notes.reactClicks.length, 1, 'auto-pin must not click during the flash');
+});
+
+test('a second change right after a flash, before Steam reports the overlay closed, still flashes', async () => {
+	// real Steam: "pin timer" then at once "pin guides" -> guides was pinned but never shown, because Steam still
+	// reported the overlay open from the first flash and the second request skipped its own flash
+	const t = await setup({ closeReportMs: 300 });
+	t.sc.overlay(true, 1091500);
+	t.sc.overlay(false, 1091500);
+	const first = await t.send({ cmd: 'pin', window: 'notes' }, 5);
+	assert.equal(first.refreshed, true);
+	assert.equal(t.autopin.status().overlayOpen, true, 'Steam has not reported the close yet');
+	const second = await t.send({ cmd: 'pin', window: 'achievements' }, 5);
+	assert.equal(second.overlayOpen, false);
+	assert.equal(second.refreshed, true);
+	assert.deepEqual(t.overlayCalls, [
+		['1091500', 2],
+		['1091500', 0],
+		['1091500', 2],
+		['1091500', 0],
+	]);
+});
+
+test('an overlay the user opens after a flash counts as open again', async () => {
+	const t = await setup({ closeReportMs: 300 });
+	t.sc.overlay(true, 1091500);
+	t.sc.overlay(false, 1091500);
+	await t.send({ cmd: 'pin', window: 'notes' }, 5);
+	await t.timers.advance(400); // Steam reports the flash's close
+	t.sc.overlay(true, 1091500); // the user presses Shift+Tab
+	const before = t.overlayCalls.length;
+	const r = await t.send({ cmd: 'pin', window: 'achievements' });
+	assert.equal(r.overlayOpen, true);
+	assert.equal('refreshed' in r, false);
+	assert.equal(t.overlayCalls.length, before, 'no flash while the user has the overlay open');
 });
 
 test('--no-refresh: no overlay flash', async () => {
