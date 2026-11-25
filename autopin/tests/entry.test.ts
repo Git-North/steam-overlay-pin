@@ -108,7 +108,7 @@ test('index.tsx wires the auto-pinner to Steam, the backend settings and the set
 	assert.match(panel.props.description, /^Pins Notes to the game/);
 
 	const api = s.sandbox.window.__overlayAutoPin;
-	assert.deepEqual([...Object.keys(api)].sort(), ['run', 'status', 'stop']);
+	assert.deepEqual([...Object.keys(api)].sort(), ['command', 'run', 'status', 'stop']);
 	assert.deepEqual(JSON.parse(JSON.stringify(api.status().settings)), { notes: true, browser: false });
 	assert.deepEqual(s.registered.sort(), ['lifetime', 'overlay']);
 	assert.equal(s.sandbox.__windowHooks.length, 1);
@@ -158,4 +158,33 @@ test('a broken Steam environment does not throw out of definePlugin', async () =
 	assert.equal(plugin.title, 'Overlay Auto-Pin');
 	await s.timers.advance(5000);
 	assert.ok(s.logs.some((l) => l.startsWith('WARN [overlay-autopin]')));
+});
+
+test('index.tsx exports remoteCommand, the entry point the backend calls for the CLI', async () => {
+	const code = await bundle();
+	const s = makeSandbox();
+	vm.runInNewContext(code, s.sandbox);
+	const exports = s.sandbox.module.exports;
+	assert.equal(typeof exports.remoteCommand, 'function');
+	// before the plugin started: an error answer, not an exception
+	assert.deepEqual(JSON.parse(await exports.remoteCommand('{"cmd":"list"}')), { ok: false, error: 'Overlay Auto-Pin has not started yet' });
+
+	exports.default();
+	await s.timers.flush();
+	await s.timers.flush();
+	s.cbs.overlay(1, 1091500, true);
+	const list = JSON.parse(await exports.remoteCommand('{"cmd":"list"}'));
+	assert.equal(list.ok, true);
+	assert.equal(list.appId, 1091500);
+	assert.deepEqual(JSON.parse(JSON.stringify(list.windows)), [{ window: 'notes', pinned: false, pinButton: true }]);
+
+	let answer: string | undefined;
+	exports.remoteCommand('{"cmd":"pin","window":"notes"}').then((a: string) => (answer = a));
+	await s.timers.flush();
+	await s.timers.advance(500);
+	assert.equal(JSON.parse(answer!).results[0].pinned, true);
+	assert.equal(s.notes.isPinned(), true);
+	assert.ok(s.logs.some((l) => l.includes('[remote] pin notes: clicked the pin button')));
+	// same entry point from the devtools console
+	assert.equal(JSON.parse(await s.sandbox.window.__overlayAutoPin.command('{"cmd":"status"}')).ok, true);
 });

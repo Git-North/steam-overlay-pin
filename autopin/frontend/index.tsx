@@ -1,6 +1,8 @@
 import { Field, Millennium, classMapList, definePlugin } from 'millennium';
 import { LOG_PREFIX, createAutoPin, errText } from './autopin';
 import type { AutoPin } from './autopin';
+import { createRemote } from './remote';
+import type { Remote } from './remote';
 
 const PinIcon = () => (
 	<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style={{ marginRight: '5px' }}>
@@ -9,6 +11,16 @@ const PinIcon = () => (
 );
 
 let current: AutoPin | undefined;
+let remote: Remote | undefined;
+
+/**
+ * Called by the Lua backend (millennium.call_frontend_method) for each overlay-pin CLI request.
+ * Takes and returns one JSON object as a string. Named exports of this module land on PLUGIN_LIST[plugin].
+ */
+export async function remoteCommand(line: string): Promise<string> {
+	if (!remote) return JSON.stringify({ ok: false, error: 'Overlay Auto-Pin has not started yet' });
+	return remote.command(String(line));
+}
 
 const SettingsContent = () => {
 	let which = 'Notes and the web browser';
@@ -50,8 +62,36 @@ export default definePlugin(() => {
 		});
 		current = autopin;
 
+		try {
+			remote?.stop();
+		} catch {
+			/* nothing to stop */
+		}
+		remote = createRemote({
+			steamClient: SteamClient,
+			win: window,
+			autopin,
+			getClassModules: () => classMapList,
+			timers: {
+				setTimeout: (fn, ms) => window.setTimeout(fn, ms),
+				clearTimeout: (handle) => window.clearTimeout(handle as number),
+			},
+			now: () => Date.now(),
+			log: (...a) => console.log(LOG_PREFIX, '[remote]', ...a),
+		});
+
 		// From Steam's devtools: __overlayAutoPin.status(), __overlayAutoPin.run(), __overlayAutoPin.stop()
-		(window as any).__overlayAutoPin = { status: autopin.status, run: autopin.run, stop: autopin.stop };
+		// and __overlayAutoPin.command('{"cmd":"list"}'), the same entry point the CLI uses
+		const r = remote;
+		(window as any).__overlayAutoPin = {
+			status: autopin.status,
+			run: autopin.run,
+			command: (line: string) => r.command(line),
+			stop: () => {
+				r.stop();
+				autopin.stop();
+			},
+		};
 
 		autopin.start().catch((e) => console.warn(LOG_PREFIX, 'start failed:', errText(e)));
 	} catch (e) {

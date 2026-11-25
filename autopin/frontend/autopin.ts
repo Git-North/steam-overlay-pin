@@ -10,8 +10,9 @@
  *   PinnedViewURLBar / OverlayBrowserContainer are also accepted, but PinnedViewURLBar only exists in the pinned
  *   view (overlay closed), so an unpinned browser with the overlay open is found by OverlayBrowser_Browser alone.
  * - Pin button: div.title-area-icon in div.TitleBar > div.title-bar-actions with the CSS-module class
- *   PinWindowButton. When pinned it also has the CSS-module class Pinned. The button is hidden (and clicks do
- *   nothing) while the overlay is closed.
+ *   PinWindowButton. When pinned it also has the CSS-module class Pinned. While the overlay is closed the button
+ *   is hidden (visibility:hidden). A click still changes the pin state then, but Steam only shows a newly pinned
+ *   window the next time the overlay closes, so this plugin clicks only while the overlay is open.
  * - CSS-module class names are hashed per Steam build. They are resolved through Millennium's class map;
  *   the hashes seen on one build are only a fallback.
  *
@@ -239,10 +240,11 @@ export function isVisible(el: any, w: any): boolean {
 
 /* ------------------------------------------------------------------ the auto-pinner */
 
-export type Outcome = 'pinned' | 'already-pinned';
+/** 'manual': pinned or unpinned on request (the CLI); auto-pin then leaves the window alone, like a user unpin. */
+export type Outcome = 'pinned' | 'already-pinned' | 'manual';
 
 interface Handled {
-	kind: WindowKind;
+	kind: string;
 	outcome: Outcome;
 	appId: unknown;
 }
@@ -258,6 +260,8 @@ export interface AutoPinStatus {
 	started: boolean;
 	stopped: boolean;
 	overlayOpen: boolean;
+	/** the game the overlay last reported, or else the last game that started; undefined when unknown */
+	appId: unknown;
 	settings: AutoPinSettings;
 	handledWindows: number;
 	clicks: number;
@@ -271,6 +275,10 @@ export interface AutoPin {
 	/** Run one pass now. Clicks only while the overlay is open, like the automatic passes. */
 	run(reason?: string): PassResult | undefined;
 	status(): AutoPinStatus;
+	/** A window was pinned or unpinned on request: never auto-pin this window instance afterwards. */
+	markManual(w: object, kind: string): void;
+	/** Listen to overlay open/close as Steam reports it. Returns a function that removes the listener. */
+	onOverlay(fn: (active: boolean, appId: unknown) => void): () => void;
 }
 
 export function createAutoPin(env: AutoPinEnv, overrides: Partial<AutoPinOptions> = {}): AutoPin {
@@ -281,6 +289,8 @@ export function createAutoPin(env: AutoPinEnv, overrides: Partial<AutoPinOptions
 	let stopped = false;
 	let overlayOpen = false;
 	let currentAppId: unknown;
+	let runningAppId: unknown;
+	const overlayListeners = new Set<(active: boolean, appId: unknown) => void>();
 	let settings: AutoPinSettings = { ...DEFAULT_SETTINGS };
 	let clicks = 0;
 	let lastPass: PassResult | undefined;
@@ -469,6 +479,13 @@ export function createAutoPin(env: AutoPinEnv, overrides: Partial<AutoPinOptions
 		} catch (e) {
 			warn('overlay handler failed:', errText(e));
 		}
+		for (const fn of Array.from(overlayListeners)) {
+			try {
+				fn(!!active, appId);
+			} catch (e) {
+				warn('overlay listener failed:', errText(e));
+			}
+		}
 	}
 
 	function onWindowCreated(): void {
@@ -486,6 +503,9 @@ export function createAutoPin(env: AutoPinEnv, overrides: Partial<AutoPinOptions
 		try {
 			if (stopped) return;
 			const appId = n?.unAppID;
+			if (n?.bRunning) runningAppId = appId;
+			else if (runningAppId === appId) runningAppId = undefined;
+			const stoppedCurrent = !n?.bRunning && currentAppId !== undefined && String(currentAppId) === String(appId);
 			let forgotten = 0;
 			for (const [w, h] of Array.from(handled.entries())) {
 				if (h.appId === appId || h.appId === undefined) {
@@ -494,6 +514,7 @@ export function createAutoPin(env: AutoPinEnv, overrides: Partial<AutoPinOptions
 				}
 			}
 			if (forgotten > 0) log(`game ${n?.bRunning ? 'started' : 'stopped'}: windows may be auto-pinned again`);
+			if (stoppedCurrent) currentAppId = undefined;
 		} catch (e) {
 			warn('app lifetime handler failed:', errText(e));
 		}
@@ -558,6 +579,22 @@ export function createAutoPin(env: AutoPinEnv, overrides: Partial<AutoPinOptions
 				}
 			}
 			handled.clear();
+			overlayListeners.clear();
+		},
+
+		markManual(w, kind) {
+			try {
+				if (w && typeof w === 'object') handled.set(w, { kind, outcome: 'manual', appId: currentAppId });
+			} catch {
+				/* best effort */
+			}
+		},
+
+		onOverlay(fn) {
+			overlayListeners.add(fn);
+			return () => {
+				overlayListeners.delete(fn);
+			};
 		},
 
 		run(reason = 'manual') {
@@ -574,6 +611,7 @@ export function createAutoPin(env: AutoPinEnv, overrides: Partial<AutoPinOptions
 				started,
 				stopped,
 				overlayOpen,
+				appId: currentAppId ?? runningAppId,
 				settings: { ...settings },
 				handledWindows: handled.size,
 				clicks,

@@ -36,7 +36,8 @@ It can run next to Overlay Probe; the probe only watches.
 - **Each window is handled at most once.** If a window is already pinned, it is left alone. If you unpin a
   window, it stays unpinned. A window is only pinned again after the game restarts, or after you close it and
   open it again (Steam then makes a new window).
-- It never clicks while the overlay is closed: the button is hidden then and Steam ignores clicks anyway.
+- It never clicks while the overlay is closed. The button is hidden then, and although a click would still change
+  the pin state, Steam would not show the window until the overlay is next opened and closed.
 - Everything is wrapped: an error is logged, never thrown into Steam.
 
 Log lines start with `[overlay-autopin]` in the SharedJSContext console, for example:
@@ -53,7 +54,23 @@ not have them and the hashes seen on one Steam build were used instead (may stop
 
 In the SharedJSContext devtools console: `__overlayAutoPin.status()` shows settings, counters, the last pass and
 recent log lines; `__overlayAutoPin.run()` runs one pass now (still only clicks while the overlay is open);
+`__overlayAutoPin.command('{"cmd":"list"}')` runs a CLI command (see below);
 `__overlayAutoPin.stop()` turns it off until Steam restarts.
+
+## Pin and unpin from a terminal
+
+[overlay-pin](https://github.com/Git-North/overlay-pin) is a small Java CLI for this (Java 17+, macOS/Linux/Windows):
+
+```sh
+overlay-pin list
+overlay-pin pin notes
+overlay-pin unpin browser
+```
+
+It works for all six pinnable windows (Notes, browser, Achievements, Timer, Guides, Discussions), also while the
+overlay is closed: the plugin then flashes the overlay open and shut so Steam shows the change. The backend
+listens on a Unix-domain socket for it (`backend/cli_socket.lua`, log line
+`overlay-autopin: cli socket listening on ...`). Auto-pin never undoes a change made with the CLI.
 
 ## Settings
 
@@ -71,9 +88,10 @@ the backend cannot be reached, both windows are auto-pinned.
 
 ## Limits
 
-- **Only works while the overlay is open.** Steam hides the pin button while the overlay is closed and ignores
-  clicks on it, so a window opened by something else while the overlay is closed is pinned the next time you
-  open the overlay.
+- **Only works while the overlay is open.** While the overlay is closed, Steam hides the pin button. Clicking it
+  still pins the window, but Steam only decides which windows to show over the game when the overlay closes, so the
+  window would stay hidden until the next Shift+Tab. A window opened by something else while the overlay is closed
+  is therefore pinned the next time you open the overlay.
 - **Class names may change with Steam updates.** The window markers `GameNotes` and `OverlayBrowser_Browser` are
   plain class names today. The CSS-module names (`PinWindowButton`, `Pinned`,
   `PinnedViewURLBar`, `OverlayBrowserContainer`) are looked up through Millennium's class map; only the two
@@ -122,6 +140,7 @@ cd tests
 npm install
 npm test                               # auto-pinner in jsdom, entry wiring
 pip install lupa && npm run test:lua   # the Lua backend under LuaJIT
+LUAJIT=/path/to/luajit OVERLAY_PIN_JAR=/path/to/overlay-pin.jar npm run test:socket   # CLI socket, real LuaJIT
 ```
 
 The jsdom tests imitate Steam's popups: `g_PopupManager.GetPopups()` returns an iterator, the pin button has
