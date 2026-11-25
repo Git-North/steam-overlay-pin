@@ -96,6 +96,11 @@ it before it is injected into other pages. Privacy filtering lives in `util.ts`,
 ## Gotchas
 
 - Starlight's Lua parser rejects `goto`.
+- `millennium.start_coroutine` / `millennium.yield_readable` keep only a raw `lua_State*` (no registry reference).
+  Keep every coroutine you hand them referenced from Lua until it finishes (`spawn()` and its `live` table in
+  `cli_socket.lua`). Otherwise a parked coroutine is garbage-collected and Millennium resumes freed memory: the
+  backend segfaulted in `lj_str_new` in real Steam after ~15 CLI requests. `cli_socket_test.lua`'s fake loop holds
+  coroutines weakly and forces a GC each pass to catch this.
 - In `cli_socket.lua`, never close a fd that's still in Millennium's poll set: POLLNVAL never resumes the
   coroutine, so the loop spins. On macOS, `SO_NOSIGPIPE` must also be set on the listener (setting it on an
   already-disconnected client fails and leads to SIGPIPE).

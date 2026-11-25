@@ -69,13 +69,16 @@ package.preload["json"] = function()
     }
 end
 
--- the imitation event loop
-local pending, watches = {}, {}
+-- the imitation event loop. Like Millennium (rpc.cc), it keeps only raw pointers to parked coroutines: the tables
+-- are weak, and tick() runs a full GC first. A coroutine the backend does not keep alive itself disappears here,
+-- just as it would be freed (and later resumed after free) in Millennium.
+local pending = setmetatable({}, { __mode = "v" })
+local watches = setmetatable({}, { __mode = "v" })
 local frontend_calls = {}
 local frontend = function(_, line) return '{"ok":true}' end
 
 local millennium = {
-    start_coroutine = function(co) pending[#pending + 1] = co end,
+    start_coroutine = function(co) pending[co] = co end,
     yield_readable = function(fd)
         assert(coroutine.running(), "yield_readable outside a coroutine")
         watches[fd] = coroutine.running()
@@ -94,9 +97,11 @@ local function resume(co)
 end
 
 local function tick(ms)
-    while #pending > 0 do
-        local batch = pending
-        pending = {}
+    collectgarbage("collect")
+    while next(pending) do
+        local batch = {}
+        for _, co in pairs(pending) do batch[#batch + 1] = co end
+        pending = setmetatable({}, { __mode = "v" })
         for _, co in ipairs(batch) do resume(co) end
     end
     local list = {}
@@ -250,6 +255,15 @@ test("start replaces a stale socket and listens, readable by this user only", fu
     local line = p:read("*l")
     p:close()
     eq(line:sub(1, 10), "srw-------", "socket mode")
+end)
+
+test("parked coroutines survive garbage collection (Millennium keeps no reference to them)", function()
+    for _ = 1, 3 do
+        collectgarbage("collect")
+        tick(10)
+    end
+    local code = cli("status")(15)
+    eq(code, 0)
 end)
 
 test("CLI list: one request line reaches the frontend, the answer is printed", function()

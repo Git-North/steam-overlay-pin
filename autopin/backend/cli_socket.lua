@@ -153,6 +153,23 @@ end
 
 local state = { listener = nil, path = nil, running = false }
 
+-- Every coroutine handed to Millennium, until it finishes. millennium.start_coroutine and millennium.yield_readable
+-- keep only a raw lua_State pointer (no registry reference), so a parked coroutine nothing in Lua refers to gets
+-- garbage-collected, and Millennium later resumes freed memory: the backend crashed in lj_str_new in real Steam.
+local live = {}
+
+---Run fn in a coroutine driven by Millennium's event loop, kept alive until it returns or fails.
+local function spawn(millennium, logger, what, fn)
+    local co
+    co = coroutine.create(function()
+        local ok, e = pcall(fn)
+        live[co] = nil
+        if not ok then logger:warn("overlay-autopin: cli socket: " .. what .. ": " .. tostring(e)) end
+    end)
+    live[co] = true
+    millennium.start_coroutine(co)
+end
+
 local function send_all(s, data)
     local buf = ffi.cast("const char *", data)
     local sent, total = 0, #data
@@ -244,14 +261,13 @@ local function accept_loop(millennium, logger)
             if not no_sigpipe(client) then
                 close_socket(client) -- already disconnected
             else
-                local co = coroutine.create(function()
+                spawn(millennium, logger, "request failed", function()
                     local ok, e = pcall(serve_client, client, millennium, logger)
                     if not ok then
-                        logger:warn("overlay-autopin: cli socket: request failed: " .. tostring(e))
                         pcall(close_socket, client)
+                        error(e, 0)
                     end
                 end)
-                millennium.start_coroutine(co)
             end
         end
     end
@@ -310,10 +326,7 @@ function M.start(millennium, logger)
         set_nonblocking(s)
 
         state.listener, state.path, state.running = s, path, true
-        millennium.start_coroutine(coroutine.create(function()
-            local okk, e = pcall(accept_loop, millennium, logger)
-            if not okk then logger:warn("overlay-autopin: cli socket stopped: " .. tostring(e)) end
-        end))
+        spawn(millennium, logger, "stopped", function() accept_loop(millennium, logger) end)
         return true, path
     end)
     if not ok then
