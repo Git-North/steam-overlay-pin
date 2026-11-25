@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "test": "tsx --test *.test.ts",
-    "test:lua": "python3 lua_backend_test.py"
+    "test:lua": "python3 lua_backend_test.py",
+    "test:socket": "${LUAJIT:-luajit} cli_socket_test.lua"
   },
   "devDependencies": {
     "@types/jsdom": "^21.1.7",
